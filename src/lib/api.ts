@@ -320,13 +320,20 @@ export async function fetchApplications(): Promise<Application[]> {
           }))
         : [];
 
+      const resolvedIcon =
+        item.icon && item.icon !== 'Grid'
+          ? item.icon
+          : (item.logo_url && !String(item.logo_url).includes('/website-images/')
+              ? item.logo_url
+              : (item.icon || 'Grid'));
+
       return {
         id: item.id,
         slug: item.slug || (item.name ? item.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-') : item.id),
         name: item.name,
         category: item.category || 'Business Software',
-        icon: item.icon || 'Grid',
-        logo_url: item.logo_url || item.icon || 'Grid',
+        icon: resolvedIcon,
+        logo_url: item.logo_url || resolvedIcon,
         short_description: item.short_description || item.description || '',
         full_description: item.full_description || item.description || '',
         features: Array.isArray(item.features) && item.features.length > 0 
@@ -387,6 +394,15 @@ export async function fetchApplicationBySlug(slug: string): Promise<Application 
 }
 
 export async function saveApplication(app: Partial<Application>): Promise<{ success: boolean; data?: Application; error?: string }> {
+  const rawIcon = (app.icon || '').trim();
+  const rawLogoUrl = (app.logo_url || '').trim();
+  if (rawIcon.startsWith('blob:') || rawLogoUrl.startsWith('blob:')) {
+    return {
+      success: false,
+      error: 'Temporary local preview URLs cannot be saved. Please wait for the logo upload to finish or re-upload the image.',
+    };
+  }
+
   const currentList = await fetchApplications();
   const slug = app.slug || (app.name ? app.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-') : `app-${Date.now()}`);
 
@@ -394,13 +410,18 @@ export async function saveApplication(app: Partial<Application>): Promise<{ succ
     ? app.id 
     : crypto.randomUUID();
 
+  const resolvedIcon = rawIcon || rawLogoUrl || 'Grid';
+  const resolvedLogoUrl = rawLogoUrl && rawLogoUrl === rawIcon
+    ? rawLogoUrl
+    : resolvedIcon;
+
   const normalizedApp: Application = {
     id: appId,
     slug,
     name: (app.name || 'Untitled Application').trim(),
     category: app.category || 'Business Software',
-    icon: app.icon || 'Grid',
-    logo_url: app.logo_url || app.icon || 'Grid',
+    icon: resolvedIcon,
+    logo_url: resolvedLogoUrl,
     short_description: app.short_description || '',
     full_description: app.full_description || '',
     features: Array.isArray(app.features) ? app.features : [],
@@ -888,6 +909,7 @@ export async function uploadAssetFileWithProgress(
       .from(bucketName)
       .upload(filePath, file, {
         upsert: true,
+        contentType: file.type || undefined,
       });
 
     if (onProgress) onProgress(80);

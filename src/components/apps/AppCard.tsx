@@ -18,23 +18,45 @@ interface AppCardProps {
   app: Application;
 }
 
+const AppIconImage: React.FC<{ src: string; dim: string; iconDim: string }> = ({ src, dim, iconDim }) => {
+  const [hasError, setHasError] = React.useState(false);
+
+  React.useEffect(() => {
+    setHasError(false);
+  }, [src]);
+
+  if (hasError) {
+    return (
+      <div className={`${dim} rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0 shadow-xs`}>
+        <Layers className={iconDim} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${dim} rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 p-1 flex items-center justify-center shrink-0 shadow-xs`}>
+      <img
+        src={src}
+        alt="App Icon"
+        className="w-full h-full object-contain rounded-lg"
+        onError={() => setHasError(true)}
+      />
+    </div>
+  );
+};
+
 export const renderAppIcon = (iconNameOrUrl: string, size = 'md') => {
   const dim = size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';
   const iconDim = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-8 h-8' : 'w-6 h-6';
 
-  if (iconNameOrUrl && (iconNameOrUrl.startsWith('/') || iconNameOrUrl.startsWith('http'))) {
-    return (
-      <div className={`${dim} rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 p-1 flex items-center justify-center shrink-0 shadow-xs`}>
-        <img
-          src={iconNameOrUrl}
-          alt="App Icon"
-          className="w-full h-full object-contain rounded-lg"
-          onError={(e) => {
-            (e.target as HTMLElement).style.display = 'none';
-          }}
-        />
-      </div>
-    );
+  if (
+    iconNameOrUrl &&
+    (iconNameOrUrl.startsWith('/') ||
+      iconNameOrUrl.startsWith('http') ||
+      iconNameOrUrl.startsWith('blob:') ||
+      iconNameOrUrl.startsWith('data:image/'))
+  ) {
+    return <AppIconImage src={iconNameOrUrl} dim={dim} iconDim={iconDim} />;
   }
 
   // Lucide icon fallback mapping

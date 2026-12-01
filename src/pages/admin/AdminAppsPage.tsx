@@ -61,6 +61,12 @@ export const AdminAppsPage: React.FC = () => {
   const [featureInput, setFeatureInput] = useState('');
   const [screenshotInput, setScreenshotInput] = useState('');
 
+  // App Logo / Icon Upload state
+  const [iconPreviewUrl, setIconPreviewUrl] = useState<string | null>(null);
+  const [iconUploadProgress, setIconUploadProgress] = useState<number | null>(null);
+  const [iconUploadError, setIconUploadError] = useState<string | null>(null);
+  const [uploadingIcon, setUploadingIcon] = useState(false);
+
   // Download Package Sub-form inside modal
   const [newDownloadPlatform, setNewDownloadPlatform] = useState<string>('windows');
   const [newDownloadName, setNewDownloadName] = useState('Windows Setup (64-bit)');
@@ -100,12 +106,26 @@ export const AdminAppsPage: React.FC = () => {
     }
   }, [searchParams]);
 
+  const clearIconUploadState = () => {
+    setIconPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return null;
+    });
+    setIconUploadProgress(null);
+    setIconUploadError(null);
+    setUploadingIcon(false);
+  };
+
   const handleOpenCreateApp = () => {
+    clearIconUploadState();
     setEditingApp({
       name: '',
       slug: '',
       category: 'Business Software',
       icon: 'Grid',
+      logo_url: 'Grid',
       short_description: '',
       full_description: '',
       features: [],
@@ -128,6 +148,7 @@ export const AdminAppsPage: React.FC = () => {
   };
 
   const handleOpenEditApp = (app: Application) => {
+    clearIconUploadState();
     setEditingApp({
       ...app,
       app_size: app.app_size || '',
@@ -257,6 +278,66 @@ export const AdminAppsPage: React.FC = () => {
     });
   };
 
+  // Permanent Application Logo / Icon Upload to Supabase Storage (application-icons)
+  const handleIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|svg|ico|gif)$/i.test(file.name);
+    if (!isImage) {
+      setIconUploadError('Please select a valid image file (PNG, JPG, WEBP, SVG, or ICO).');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setIconUploadError('Logo image must be 5 MB or smaller.');
+      return;
+    }
+
+    const localPreview = URL.createObjectURL(file);
+    setIconPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return localPreview;
+    });
+
+    setUploadingIcon(true);
+    setIconUploadError(null);
+    setIconUploadProgress(15);
+
+    const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const storagePath = `icons/${Date.now()}_${cleanFileName}`;
+
+    const result = await uploadAssetFileWithProgress(
+      'application-icons',
+      file,
+      storagePath,
+      (percent) => setIconUploadProgress(percent)
+    );
+
+    if (result.success && result.url) {
+      setEditingApp((prev) =>
+        prev
+          ? { ...prev, icon: result.url!, logo_url: result.url! }
+          : prev
+      );
+      setIconUploadProgress(100);
+      setIconPreviewUrl(null);
+      URL.revokeObjectURL(localPreview);
+    } else {
+      setIconUploadError(result.error || 'Failed to upload logo to Supabase Storage.');
+      setIconUploadProgress(null);
+      setIconPreviewUrl(null);
+      URL.revokeObjectURL(localPreview);
+    }
+
+    setUploadingIcon(false);
+    e.target.value = '';
+  };
+
   // Direct File Upload to Supabase Storage (<50MB)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -343,6 +424,10 @@ export const AdminAppsPage: React.FC = () => {
       }
       setActiveTab('media');
     } else if (activeTab === 'media') {
+      if (uploadingIcon) {
+        alert('Please wait for the application logo upload to complete.');
+        return;
+      }
       if (!editingApp.icon?.trim()) {
         alert('App Icon is required in Step 2.');
         return;
@@ -366,6 +451,11 @@ export const AdminAppsPage: React.FC = () => {
   // Strict separation of Save as Draft vs Publish Application
   const handleSaveApplication = async (shouldPublish: boolean) => {
     if (savingApp) return;
+
+    if (uploadingIcon) {
+      alert('Please wait for the application logo upload to finish before saving.');
+      return;
+    }
 
     if (!editingApp || !editingApp.name?.trim()) {
       alert('Application name is required before saving.');
@@ -902,6 +992,60 @@ export const AdminAppsPage: React.FC = () => {
               {/* TAB 2: BRANDING & IMAGES */}
               {activeTab === 'media' && (
                 <div className="space-y-4 animate-fade-in">
+                  <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-3">
+                    <div className="flex items-start sm:items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <div className="p-1.5 rounded-xl border border-slate-200 bg-white flex items-center justify-center shrink-0 shadow-2xs">
+                          {renderAppIcon(iconPreviewUrl || editingApp.icon || 'Grid', 'lg')}
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-900">
+                            Upload Application Logo (Permanent Storage)
+                          </label>
+                          <p className="text-[11px] text-slate-500">
+                            PNG, JPG, WEBP, SVG or ICO (max 5 MB). Saved permanently to Supabase Storage.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,image/*"
+                      onChange={handleIconUpload}
+                      disabled={uploadingIcon}
+                      className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50"
+                    />
+
+                    {iconUploadProgress !== null && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-slate-600">
+                          <span>
+                            {uploadingIcon
+                              ? 'Uploading logo to Supabase Storage...'
+                              : 'Logo permanently saved to Supabase Storage'}
+                          </span>
+                          <span className="font-mono font-bold">{iconUploadProgress}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              uploadingIcon ? 'bg-blue-600' : 'bg-emerald-600'
+                            }`}
+                            style={{ width: `${iconUploadProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {iconUploadError && (
+                      <div className="text-[11px] text-rose-600 flex items-center gap-1 font-medium">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{iconUploadError}</span>
+                      </div>
+                    )}
+                  </div>
+
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       App Icon URL or Icon Name *
@@ -910,13 +1054,18 @@ export const AdminAppsPage: React.FC = () => {
                       <input
                         type="text"
                         required
-                        placeholder="/images/hotel-icon.ico or Building"
+                        placeholder="https://... or /images/hotel-icon.ico or Building"
                         value={editingApp.icon || ''}
-                        onChange={(e) => updateEditingField('icon', e.target.value)}
-                        className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditingApp((prev) =>
+                            prev ? { ...prev, icon: val, logo_url: val } : prev
+                          );
+                        }}
+                        className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 font-mono"
                       />
                       <div className="p-1 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0">
-                        {renderAppIcon(editingApp.icon || 'Grid', 'sm')}
+                        {renderAppIcon(iconPreviewUrl || editingApp.icon || 'Grid', 'sm')}
                       </div>
                     </div>
                   </div>
